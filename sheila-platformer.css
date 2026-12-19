@@ -29,6 +29,10 @@ button {
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.1);
   color: var(--ink);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   cursor: pointer;
   font: inherit;
   font-weight: 900;
@@ -42,6 +46,7 @@ button:hover {
 
 .sheila-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 16px;
@@ -73,7 +78,7 @@ button:hover {
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 20px;
+  padding: 8px;
   pointer-events: auto;
 }
 
@@ -82,11 +87,11 @@ button:hover {
 }
 
 .menu-panel {
-  width: min(480px, 92%);
+  width: min(460px, 100%);
   border: 1px solid rgba(244, 227, 197, 0.34);
   border-radius: 8px;
   background: linear-gradient(180deg, rgba(42, 34, 28, 0.9), rgba(24, 20, 18, 0.84));
-  padding: 28px;
+  padding: 22px 12px;
   text-align: center;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.38);
 }
@@ -96,7 +101,7 @@ button:hover {
   color: var(--gold);
   font-size: 0.76rem;
   font-weight: 900;
-  letter-spacing: 0.16em;
+  letter-spacing: 0;
 }
 
 h1,
@@ -106,7 +111,7 @@ p {
 
 h1 {
   margin-bottom: 8px;
-  font-size: clamp(2.5rem, 8vw, 5rem);
+  font-size: 3.25rem;
   line-height: 0.9;
   text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
 }
@@ -124,64 +129,114 @@ h1 {
 }
 
 .key-strip {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
   margin-top: 18px;
-}
-
-.key-strip span {
-  min-width: 78px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.875rem;
   color: var(--cream);
-  font-size: 0.78rem;
-  font-weight: 900;
 }
 
-.touch-controls {
+#retry-btn {
+  margin: 6px;
+  padding-inline: 12px;
+}
+
+.tools, .touch-controls {
   position: absolute;
-  inset: auto 16px 16px;
-  display: none;
-  justify-content: space-between;
-  pointer-events: none;
+  display: flex;
+  gap: 8px;
 }
 
-.touch-left,
-.touch-actions {
-  display: flex;
-  gap: 10px;
-  pointer-events: auto;
+.tools {
+  right: 1.5%;
+  top: 2.5%;
+}
+
+.tools button {
+  font-size: 22px;
+  width: 42px;
+  line-height: 1;
+  background: #211b19df;
+}
+
+#sound-btn[aria-pressed=true] {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.touch-controls, #sheila-menu:not(.hidden) ~ .tools {
+  display: none;
 }
 
 .touch-controls button {
-  min-width: 64px;
-  min-height: 52px;
-  background: rgba(34, 28, 23, 0.68);
-  backdrop-filter: blur(8px);
+  min-width: 52px;
+  padding: 0 10px;
+  height: 52px;
+  background: #211b19e6;
+  font-size: 15px;
+}
+
+#touch-scratch { margin-left: auto; }
+#touch-jump { background: #f2c466; color: #21170d; }
+button:active { transform: translateY(2px); }
+
+.stage-wrap:fullscreen {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  display: grid;
+  place-items: center;
+}
+
+:fullscreen #sheila-game {
+  object-fit: contain;
 }
 
 @media (max-width: 900px), (pointer: coarse) {
   .sheila-shell {
-    min-height: auto;
-    place-items: start center;
-    padding: max(10px, env(safe-area-inset-top)) 0 0;
+    padding: 0;
   }
 
   .stage-wrap {
-    width: 100vw;
+    width: min(100vw, 177.7778dvh);
     max-width: none;
-    border-radius: 0;
   }
 
   #sheila-game {
     border-radius: 0;
   }
 
-  .touch-controls {
+  #sheila-menu.hidden ~ .touch-controls {
     display: flex;
+    inset: auto 10px max(6px, env(safe-area-inset-bottom));
   }
+
+  .tools { gap: 4px; }
+  .tools button { width: 36px; min-height: 36px; font-size: 18px; }
+  .key-strip { display: none; }
+}
+
+@media (orientation: portrait) and (max-aspect-ratio: 1/1) {
+  .stage-wrap {
+    width: min(100vw, calc((100dvh - 86px) * 1.11111));
+    aspect-ratio: 10 / 9;
+    margin-bottom: 76px;
+  }
+  #sheila-menu.hidden ~ .touch-controls {
+    display: flex;
+    inset: auto 8px -66px;
+    gap: 5px;
+  }
+  .tools { gap: 3px; }
+  .tools button { width: 32px; min-height: 34px; font-size: 16px; }
+  .stage-wrap:fullscreen .touch-controls { bottom: 8px !important; }
+  .menu-panel { padding: 16px 8px; }
+  h1 { font-size: 2.125rem; }
+  #menu-copy { margin-bottom: 10px; font-size: 0.9rem; }
+}
+
+@media (max-height: 460px) {
+  .menu-panel { padding: 10px; }
+  h1 { font-size: 2rem; }
+  #menu-copy { margin-bottom: 8px; }
+  .key-strip { display: none; }
+  .touch-controls button { height: 44px; }
 }
