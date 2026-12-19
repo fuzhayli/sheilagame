@@ -1,14 +1,20 @@
 (() => {
   const canvas = document.getElementById("sheila-game");
   const ctx = canvas.getContext("2d");
-  const W = canvas.width;
+  let W = canvas.width;
   const H = canvas.height;
   const WORLD = { w: 6600, h: 720 };
   const SAVE_KEY = "sheila-platformer-best-v1";
   const CELL = { w: 192, h: 208 };
   const DEATH_FLOOR_Y = 638;
 
+  const STEP = 1 / 60;
+  const stage = document.querySelector(".stage-wrap");
   const els = {
+    retry: document.getElementById("retry-btn"),
+    pause: document.getElementById("pause-btn"),
+    sound: document.getElementById("sound-btn"),
+    full: document.getElementById("full-btn"),
     menu: document.getElementById("sheila-menu"),
     title: document.getElementById("menu-title"),
     copy: document.getElementById("menu-copy"),
@@ -25,31 +31,32 @@
     props: loadImage(assetUrl("props", "assets/sheila/generated/props-sheet.png"))
   };
 
+  // Tight atlas bounds and the walkable depth of each perspective view.
   const propCuts = {
-    sofa: [25, 35, 505, 235],
-    blanket: [595, 110, 330, 175],
-    table: [1002, 115, 430, 145],
-    console: [60, 485, 500, 170],
-    cabinet: [620, 326, 290, 370],
-    box: [986, 476, 176, 190],
-    catTree: [1205, 320, 260, 380],
-    treat: [66, 794, 92, 96],
-    yarn: [190, 780, 175, 124],
-    roomba: [430, 798, 190, 92],
-    mouse: [650, 786, 170, 110],
-    pillow: [905, 807, 205, 110],
-    rug: [1170, 748, 292, 184]
+    sofa: [47, 63, 552, 263],
+    blanket: [624, 140, 379, 153],
+    table: [1032, 164, 434, 145],
+    console: [65, 500, 510, 161],
+    cabinet: [633, 335, 271, 344],
+    box: [990, 486, 161, 176],
+    catTree: [1232, 385, 205, 313],
+    treat: [61, 782, 106, 115],
+    yarn: [233, 762, 171, 136],
+    roomba: [448, 767, 189, 132],
+    mouse: [690, 785, 183, 100],
+    pillow: [907, 775, 218, 127],
+    rug: [1145, 767, 350, 148]
   };
+  const contact = { sofa: 0.61, table: 0.25, blanket: 0.14, console: 0.13,
+    cabinet: 0.05, pillow: 0.13, rug: 0.35 };
 
-  const platformArt = {
-    sofa: { prop: "sofa", contact: 0.58, minH: 222 },
-    table: { prop: "table", contact: 0, minH: 106 },
-    blanket: { prop: "blanket", contact: 0, minH: 116 },
-    console: { prop: "console", contact: 0, minH: 106 },
-    cabinet: { prop: "cabinet", contact: 0, minH: 306 },
-    pillow: { prop: "pillow", contact: 0, minH: 90 },
-    rug: { prop: "rug", contact: 0, minH: 92, maxH: 124 }
-  };
+  // Last opaque row in each animation frame.
+  const feet = [
+    [202,202,202,202,202,202], [179,182,176,181,187,169,189,188],
+    [173,174,172,170,174,175,175,170], [], [171,202,202,188,195],
+    [202,202,199,185,158,179,202,202], [202,202,202,202,202,202],
+    [], [202,202,202,190,202,202]
+  ];
 
   const rows = {
     idle: { row: 0, frames: 6, speed: 0.16 },
@@ -76,7 +83,9 @@
     muted: false,
     ensure() {
       if (this.muted) return;
-      if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      if (!this.ctx) this.ctx = new Audio();
       if (this.ctx.state === "suspended") this.ctx.resume();
     },
     blip(type) {
@@ -132,7 +141,6 @@
 
   function makeLevel() {
     const platforms = [
-      { x: -120, y: 638, w: WORLD.w + 240, h: 120, kind: "floor" },
       { x: 70, y: 500, w: 520, h: 58, kind: "sofa" },
       { x: 650, y: 458, w: 320, h: 44, kind: "table" },
       { x: 1100, y: 420, w: 260, h: 42, kind: "blanket" },
@@ -152,20 +160,15 @@
     ];
 
     const boxes = [
-      { id: 1, x: 910, y: 330, w: 58, h: 58, hit: false, contains: "treat" },
-      { id: 2, x: 1430, y: 292, w: 58, h: 58, hit: false, contains: "yarn" },
-      { id: 3, x: 2320, y: 300, w: 58, h: 58, hit: false, contains: "treat" },
-      { id: 4, x: 3120, y: 292, w: 58, h: 58, hit: false, contains: "treat" },
-      { id: 5, x: 4660, y: 278, w: 58, h: 58, hit: false, contains: "treat" },
-      { id: 6, x: 5310, y: 330, w: 58, h: 58, hit: false, contains: "yarn" },
-      { id: 7, x: 6040, y: 248, w: 58, h: 58, hit: false, contains: "treat" }
-    ];
+      [738, 284], [1170, 246, "yarn"], [2050, 156], [2870, 186],
+      [4570, 234], [5310, 276, "yarn"], [6040, 156]
+    ].map(([x, y, contains = "treat"], i) => ({ id: i + 1, x, y, w: 58, h: 58, hit: false, contains }));
 
     const treats = [
       [210, 455], [320, 455], [720, 410], [820, 410], [1180, 375], [1290, 375],
-      [1610, 326], [1710, 326], [2060, 286], [2160, 286], [2490, 376], [2880, 316],
+      [1610, 326], [1710, 326], [2220, 286], [2160, 286], [2490, 376], [2880, 316],
       [2980, 316], [3370, 408], [3480, 408], [3820, 316], [4240, 426], [4560, 364],
-      [4680, 364], [4960, 294], [5050, 294], [5330, 406], [5440, 406], [5680, 338],
+      [4680, 364], [4960, 294], [5050, 294], [5500, 406], [5440, 406], [5680, 338],
       [5790, 338], [6040, 286], [6150, 286], [6350, 426]
     ].map((p, i) => ({ id: i + 1, x: p[0], y: p[1], r: 15, collected: false }));
 
@@ -179,18 +182,18 @@
       { id: 1, type: "mouse", x: 1180, y: 386, w: 48, h: 34, vx: 48, min: 1110, max: 1350, hp: 1, alive: true },
       { id: 2, type: "roomba", x: 1670, y: 338, w: 72, h: 36, vx: -46, min: 1520, max: 1780, hp: 2, alive: true },
       { id: 3, type: "mouse", x: 2890, y: 326, w: 48, h: 34, vx: 50, min: 2820, max: 3070, hp: 1, alive: true },
-      { id: 4, type: "roomba", x: 3420, y: 416, w: 72, h: 36, vx: -44, min: 3290, max: 3590, hp: 2, alive: true },
+      { id: 4, type: "roomba", x: 4650, y: 372, w: 72, h: 36, vx: -44, min: 4510, max: 4790, hp: 2, alive: true },
       { id: 5, type: "mouse", x: 5290, y: 416, w: 48, h: 34, vx: 48, min: 5250, max: 5550, hp: 1, alive: true },
       { id: 6, type: "roomba", x: 6030, y: 294, w: 72, h: 36, vx: -44, min: 5980, max: 6260, hp: 2, alive: true },
-      { id: 7, type: "mouse", x: 6320, y: 436, w: 48, h: 34, vx: 46, min: 6280, max: 6470, hp: 1, alive: true }
+      { id: 7, type: "mouse", x: 5650, y: 348, w: 48, h: 34, vx: 46, min: 5628, max: 5848, hp: 1, alive: true }
     ];
 
     const moving = [
-      { id: 1, x: 3530, y: 390, baseX: 3530, w: 170, h: 34, kind: "pillow", phase: 0, amp: 150, speed: 1.1, prevX: 3530 },
-      { id: 2, x: 5480, y: 405, baseX: 5480, w: 170, h: 34, kind: "pillow", phase: 1.7, amp: 140, speed: 1.0, prevX: 5480 }
+      { baseX: 3610, y: 402, w: 132, kind: "pillow", phase: 0, amp: 48, speed: 1.1 },
+      { baseX: 5480, y: 308, w: 140, kind: "pillow", phase: 1.7, amp: 74, speed: 1 }
     ];
 
-    return { platforms, boxes, treats, yarns, enemies, moving, goal: { x: 6370, y: 410, w: 160, h: 220 } };
+    return { platforms, boxes, treats, yarns, enemies, moving, goal: { x: 6440, y: 410, w: 150, h: 228 } };
   }
 
   function createState(mode) {
@@ -202,18 +205,22 @@
       treatCount: 0,
       bestScore: best.bestScore,
       bestTime: best.bestTime,
-      camera: { x: 0, y: 120 },
+      camera: { x: 0, y: 128 },
+      checkpoint: null,
+      moving: level.moving.map(m => ({ ...m, x: m.baseX + Math.sin(m.phase) * m.amp })),
       message: "",
       messageTimer: 0,
       player: {
-        x: 92,
-        y: 430,
+        x: 126,
+        y: 442,
         w: 42,
         h: 58,
         vx: 0,
         vy: 0,
         facing: 1,
-        onGround: false,
+        onGround: true,
+        support: level.platforms[0],
+        jumpBuffer: 0,
         jumpsUsed: 0,
         maxJumps: 2,
         health: 3,
@@ -227,7 +234,7 @@
       boxes: level.boxes.map((b) => ({ ...b })),
       treats: level.treats.map((t) => ({ ...t })),
       yarns: level.yarns.map((y) => ({ ...y })),
-      enemies: level.enemies.map((e) => ({ ...e })),
+      enemies: level.enemies.map((e) => ({ ...e, stun: 0 })),
       particles: []
     };
   }
@@ -245,44 +252,64 @@
     const bestScore = Math.max(state.bestScore, state.score);
     state.bestScore = bestScore;
     state.bestTime = bestTime;
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ bestScore, bestTime }));
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ bestScore, bestTime }));
+    } catch {
+      addMessage("Rekor bu tarayıcıda kaydedilemedi");
+    }
   }
 
-  function showOverlay(title, copy) {
+  function clock(seconds) {
+    return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
+  }
+
+  function clearInput() {
+    for (const key of Object.keys(input)) input[key] = false;
+    state.player.jumpBuffer = 0;
+  }
+
+  function showOverlay(title, copy, label) {
+    clearInput();
     els.title.textContent = title;
     els.copy.textContent = copy;
+    els.start.textContent = label;
+    els.retry.hidden = state.mode !== "lost" || !state.checkpoint;
     els.menu.classList.remove("hidden");
   }
 
   function hideOverlay() {
     els.menu.classList.add("hidden");
-    canvas.focus();
+    canvas.focus({ preventScroll: true });
   }
 
-  function startGame() {
+  function startGame(fromCheckpoint = false) {
+    const checkpoint = fromCheckpoint && state.checkpoint;
+    const elapsed = state.elapsed;
     state = createState("playing");
+    if (checkpoint) {
+      Object.assign(state, structuredClone(checkpoint), { checkpoint, elapsed });
+      const rug = level.platforms.find(p => p.kind === "rug");
+      Object.assign(state.player, { x: rug.x + 80, y: rug.y - state.player.h, support: rug });
+      state.camera.x = state.player.x - W * 0.4;
+    }
+    clearInput();
     hideOverlay();
+    render();
     audio.ensure();
   }
 
-  function restartGame() {
-    state = createState("playing");
-    hideOverlay();
-  }
-
   function completeLevel() {
-    if (state.mode !== "playing") return;
     state.mode = "win";
     state.score += Math.max(0, Math.round(5000 - state.elapsed * 25));
     saveBest();
     audio.blip("goal");
-    showOverlay("KEDI AGACI!", `Skor ${state.score}. R ile tekrar oyna.`);
+    showOverlay("Başardın!", `${state.score} puan · ${clock(state.elapsed)}  |  Rekor ${state.bestScore} · ${clock(state.bestTime)}`, "Tekrar oyna");
   }
 
   function failLevel() {
-    if (state.mode !== "playing") return;
     state.mode = "lost";
-    showOverlay("SHEILA YORULDU", "R ile tekrar dene.");
+    showOverlay("Tur bitti", `${state.score} puan · ${state.treatCount} ödül · ${clock(state.elapsed)}`,
+      state.checkpoint ? "Halıdan devam et" : "Tekrar dene");
   }
 
   function addMessage(text) {
@@ -290,37 +317,36 @@
     state.messageTimer = 1.8;
   }
 
-  function solidRects() {
-    return [
-      ...level.platforms.filter((platform) => platform.kind !== "floor"),
-      ...level.moving,
-      ...state.boxes
-    ];
-  }
-
   function update(dt) {
-    if (state.mode !== "playing") {
-      state.player.animTime += dt;
-      return;
-    }
-
+    if (state.mode !== "playing") return;
     state.elapsed += dt;
     state.messageTimer = Math.max(0, state.messageTimer - dt);
-    updateMoving(dt);
+    for (const m of state.moving) {
+      const oldX = m.x;
+      m.phase += dt * m.speed;
+      m.x = m.baseX + Math.sin(m.phase) * m.amp;
+      if (state.player.support === m) state.player.x += m.x - oldX;
+    }
     updatePlayer(dt);
-    updateEnemies(dt);
+    const p = state.player;
+    if (p.y + p.h >= DEATH_FLOOR_Y) {
+      p.health = 0;
+      audio.blip("hurt");
+      failLevel();
+    } else {
+      collectItems();
+      updateEnemies(dt);
+      if (state.mode === "playing" && rectsOverlap(p, level.goal)) completeLevel();
+      if (!state.checkpoint && p.support?.kind === "rug") {
+        const { score, treatCount, boxes, treats, yarns, enemies, moving } = state;
+        state.checkpoint = structuredClone({ score, treatCount, boxes, treats, yarns, enemies, moving });
+        addMessage("Kontrol noktası");
+      }
+    }
     updateParticles(dt);
     updateCamera();
     input.jumpPressed = false;
     input.scratchPressed = false;
-  }
-
-  function updateMoving(dt) {
-    for (const m of level.moving) {
-      m.prevX = m.x;
-      m.phase += dt * m.speed;
-      m.x = m.baseX + Math.sin(m.phase) * m.amp;
-    }
   }
 
   function updatePlayer(dt) {
@@ -330,19 +356,22 @@
     const maxSpeed = p.yarnTimer > 0 ? 335 : 285;
     p.vx += move * accel * dt;
     if (move) p.facing = move;
-    if (!move && p.onGround) p.vx *= Math.pow(0.001, dt);
+    if (!move) p.vx *= Math.exp(-(p.onGround ? 16 : 3) * dt);
+    if (Math.abs(p.vx) < 1) p.vx = 0;
     p.vx = clamp(p.vx, -maxSpeed, maxSpeed);
 
-    if (input.jumpPressed && (p.onGround || p.jumpsUsed < p.maxJumps)) {
+    p.jumpBuffer = input.jumpPressed ? 0.1 : Math.max(0, p.jumpBuffer - dt);
+    if (p.jumpBuffer > 0 && p.jumpsUsed < p.maxJumps) {
+      p.jumpBuffer = 0;
       p.vy = -690;
       p.onGround = false;
       p.jumpsUsed += 1;
-      if (p.jumpsUsed === 2) addMessage("Double jump!");
+      if (p.jumpsUsed === 2) burst(p.x + p.w / 2, p.y + p.h, "#fff7cf", 5);
       audio.blip("jump");
     }
 
     if (input.scratchPressed && p.scratchCooldown <= 0) {
-      p.scratchTimer = 0.16;
+      p.scratchTimer = 0.18;
       p.scratchCooldown = p.yarnTimer > 0 ? 0.18 : 0.42;
       audio.blip("scratch");
     }
@@ -356,51 +385,36 @@
     p.vy += 1900 * dt;
     p.vy = Math.min(980, p.vy);
 
-    moveAxis("x", dt);
-    moveAxis("y", dt);
-    collectItems();
-    attackEnemies();
-
-    if (rectsOverlap(p, level.goal)) completeLevel();
-    if (p.y + p.h >= DEATH_FLOOR_Y) {
-      p.health = 0;
-      addMessage("Floor!");
-      audio.blip("hurt");
-      failLevel();
-    }
-  }
-
-  function moveAxis(axis, dt) {
-    const p = state.player;
-    if (axis === "x") {
-      p.x += p.vx * dt;
-      for (const s of solidRects()) {
-        if (!rectsOverlap(p, s)) continue;
-        if (p.vx > 0) p.x = s.x - p.w;
-        if (p.vx < 0) p.x = s.x + s.w;
-        p.vx = 0;
-      }
-      p.x = clamp(p.x, 0, WORLD.w - p.w);
-      return;
+    // Furniture supports feet from above. Only boxes block the sides and head.
+    p.x = clamp(p.x + p.vx * dt, 0, WORLD.w - p.w);
+    for (const box of state.boxes) {
+      if (!rectsOverlap(p, box)) continue;
+      p.x = p.vx > 0 ? box.x - p.w : box.x + box.w;
+      p.vx = 0;
     }
 
-    const prevY = p.y;
-    const prevBottom = p.y + p.h;
+    const oldBottom = p.y + p.h;
     p.y += p.vy * dt;
     p.onGround = false;
-    for (const s of solidRects()) {
-      if (!rectsOverlap(p, s)) continue;
-      if (p.vy >= 0 && prevBottom <= s.y + 5) {
-        p.y = s.y - p.h;
-        p.vy = 0;
-        p.onGround = true;
-        p.jumpsUsed = 0;
-        if (s.prevX != null) p.x += s.x - s.prevX;
-      } else if (p.vy < 0 && prevY >= s.y + s.h - 6) {
-        p.y = s.y + s.h;
+    p.support = null;
+    if (p.vy < 0) {
+      for (const box of state.boxes) {
+        if (!rectsOverlap(p, box)) continue;
+        p.y = box.y + box.h;
         p.vy = 80;
-        if (state.boxes.includes(s)) hitBox(s);
+        hitBox(box);
       }
+      return;
+    }
+    for (const s of [...level.platforms, ...state.moving, ...state.boxes]) {
+      if (oldBottom > s.y || p.y + p.h < s.y) continue;
+      const inset = s.kind ? 12 : 0;
+      if (p.x + p.w - inset <= s.x || p.x + inset >= s.x + s.w) continue;
+      p.y = s.y - p.h;
+      p.vy = 0;
+      p.onGround = true;
+      p.support = s;
+      p.jumpsUsed = 0;
     }
   }
 
@@ -410,11 +424,9 @@
     state.score += 120;
     audio.blip("box");
     if (box.contains === "yarn") {
-      state.yarns.push({ id: 100 + box.id, x: box.x + 18, y: box.y - 34, r: 22, collected: false });
-      addMessage("Yarn boost!");
+      state.yarns.push({ id: 100 + box.id, x: box.x + box.w / 2, y: box.y - 34, r: 22, collected: false });
     } else {
-      state.treats.push({ id: 100 + box.id, x: box.x + 21, y: box.y - 28, r: 15, collected: false });
-      addMessage("Treat!");
+      state.treats.push({ id: 100 + box.id, x: box.x + box.w / 2, y: box.y - 28, r: 15, collected: false });
     }
     burst(box.x + box.w / 2, box.y, "#eeb64a", 8);
   }
@@ -439,7 +451,7 @@
         p.extraHit = true;
         state.score += 350;
         audio.blip("yarn");
-        addMessage("Scratch boost");
+        addMessage("Güçlü pati + kalkan");
         burst(y.x, y.y, "#d54a3f", 12);
       }
     }
@@ -448,6 +460,8 @@
   function updateEnemies(dt) {
     for (const e of state.enemies) {
       if (!e.alive) continue;
+      e.stun = Math.max(0, e.stun - dt);
+      if (e.stun > 0) continue;
       e.x += e.vx * dt;
       if (e.x < e.min || e.x + e.w > e.max) {
         e.vx *= -1;
@@ -455,29 +469,24 @@
       }
 
       const p = state.player;
-      if (!rectsOverlap(p, e)) continue;
-      const stomp = p.vy > 120 && p.y + p.h - e.y < 22;
-      if (stomp) {
+      const overlap = rectsOverlap(p, e);
+      if (overlap && p.vy > 0 && p.y + p.h - p.vy * dt <= e.y + 3) {
         defeatEnemy(e);
+        p.y = e.y - p.h;
         p.vy = -430;
-        p.jumpsUsed = Math.min(p.jumpsUsed, 1);
-      } else if (p.scratchTimer > 0 && scratchRect().x < e.x + e.w && scratchRect().x + scratchRect().w > e.x && scratchRect().y < e.y + e.h && scratchRect().y + scratchRect().h > e.y) {
+        p.jumpsUsed = 1;
+      } else if (p.scratchTimer > 0 && rectsOverlap(scratchRect(), e)) {
         e.hp -= p.yarnTimer > 0 ? 2 : 1;
-        e.vx = Math.sign(e.x - p.x || 1) * Math.abs(e.vx);
         if (e.hp <= 0) defeatEnemy(e);
-      } else {
+        else {
+          e.stun = 0.68;
+          e.vx = p.facing * Math.abs(e.vx);
+          burst(e.x + e.w / 2, e.y, "#73d0e3", 5);
+        }
+      } else if (overlap) {
         damagePlayer(1, e.x < p.x ? 1 : -1);
+        if (state.mode === "lost") return;
       }
-    }
-  }
-
-  function attackEnemies() {
-    if (state.player.scratchTimer <= 0) return;
-    const hit = scratchRect();
-    for (const e of state.enemies) {
-      if (!e.alive || !rectsOverlap(hit, e)) continue;
-      e.hp -= state.player.yarnTimer > 0 ? 2 : 1;
-      if (e.hp <= 0) defeatEnemy(e);
     }
   }
 
@@ -505,14 +514,16 @@
     if (p.extraHit) {
       p.extraHit = false;
       p.yarnTimer = Math.max(0, p.yarnTimer - 3);
-      addMessage("Yarn saved Sheila");
+      addMessage("Kalkan kullanıldı");
     } else {
       p.health -= amount;
-      addMessage("Careful!");
+      addMessage("Dikkat!");
     }
     audio.blip("hurt");
     p.invuln = 1.2;
     p.vx = knockDir * 310;
+    p.onGround = false;
+    p.support = null;
     p.vy = -330;
     burst(p.x + p.w / 2, p.y + 24, "#f4e3c5", 10);
     if (p.health <= 0) failLevel();
@@ -544,9 +555,11 @@
   function updateCamera() {
     const p = state.player;
     state.camera.x += (p.x + p.w / 2 - state.camera.x - W * 0.42) * 0.09;
-    state.camera.y += (p.y + p.h / 2 - state.camera.y - H * 0.58) * 0.05;
+    const targetY = p.y + p.h - H * 0.62;
+    state.camera.y += (targetY - state.camera.y) * 0.055;
     state.camera.x = clamp(state.camera.x, 0, WORLD.w - W);
-    state.camera.y = clamp(state.camera.y, 80, 190);
+    // Keep both high double jumps and fast falls within the viewport.
+    state.camera.y = clamp(state.camera.y, p.y + p.h - H + 50, Math.min(p.y - 120, 145));
   }
 
   function render() {
@@ -565,56 +578,30 @@
     ctx.fillRect(0, 0, W, H);
     const img = assets.room;
     if (img.complete && img.naturalWidth) {
-      const parallaxX = -state.camera.x * 0.16;
-      const scale = H / img.height;
-      const drawW = img.width * scale;
-      for (let x = parallaxX % drawW - drawW; x < W + drawW; x += drawW) {
-        ctx.drawImage(img, x, 0, drawW, H);
-      }
+      const drawH = H * 1.14;
+      const drawW = img.width * drawH / img.height;
+      const x = -(drawW - W) * state.camera.x / (WORLD.w - W);
+      ctx.drawImage(img, x, H - drawH, drawW, drawH);
       ctx.fillStyle = "rgba(22, 18, 15, 0.08)";
       ctx.fillRect(0, 0, W, H);
     }
   }
 
   function renderLevel() {
-    for (let x = -20; x < WORLD.w; x += 1200) drawProp("rug", x, 610, 1300, 120, 0.75);
-
-    for (const p of level.platforms) drawPlatform(p);
-    for (const p of level.moving) drawPlatform(p);
-    for (const box of state.boxes) drawBox(box);
-
-    drawProp("catTree", level.goal.x - 10, level.goal.y - 8, 180, 230, 1);
-    ctx.strokeStyle = "rgba(238, 182, 74, 0.75)";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(level.goal.x + 18, level.goal.y + 28, level.goal.w - 36, level.goal.h - 42);
-  }
-
-  function drawPlatform(p) {
-    if (p.kind === "floor") {
-      const g = ctx.createLinearGradient(0, p.y, 0, p.y + p.h);
-      g.addColorStop(0, "#c7b99f");
-      g.addColorStop(1, "#8f7a5c");
-      ctx.fillStyle = g;
-      ctx.fillRect(p.x, p.y, p.w, p.h);
-      return;
+    for (const p of [...level.platforms, ...state.moving]) {
+      if (p.x + p.w < state.camera.x || p.x > state.camera.x + W) continue;
+      const cut = propCuts[p.kind];
+      const h = Math.min(p.w * cut[3] / cut[2], DEATH_FLOOR_Y - p.y + 12);
+      drawProp(p.kind, p.x, p.y - h * contact[p.kind], p.w, h);
     }
-    const meta = platformArt[p.kind] || platformArt.table;
-    const cut = propCuts[meta.prop];
-    let drawH = cut ? p.w * (cut[3] / cut[2]) : p.h + 70;
-    drawH = Math.max(meta.minH || 0, drawH);
-    if (meta.maxH) drawH = Math.min(meta.maxH, drawH);
-    drawProp(meta.prop, p.x, p.y - drawH * meta.contact, p.w, drawH, 1);
-  }
-
-  function drawBox(box) {
-    if (box.hit) {
-      ctx.fillStyle = "#8a6b42";
-      ctx.fillRect(box.x, box.y + 8, box.w, box.h - 8);
-      ctx.strokeStyle = "#4d3520";
-      ctx.strokeRect(box.x, box.y + 8, box.w, box.h - 8);
-    } else {
-      drawProp("box", box.x - 9, box.y - 10, box.w + 18, box.h + 18, 1);
+    for (const box of state.boxes) {
+      if (box.x + box.w < state.camera.x || box.x > state.camera.x + W) continue;
+      if (box.hit) ctx.filter = "grayscale(1) brightness(0.68)";
+      drawProp("box", box.x, box.y, box.w, box.h);
+      ctx.filter = "none";
     }
+    const goal = level.goal;
+    drawProp("catTree", goal.x, goal.y, goal.w, goal.h);
   }
 
   function drawProp(name, x, y, w, h, alpha = 1) {
@@ -640,7 +627,11 @@
     for (const e of state.enemies) {
       if (!e.alive) continue;
       const prop = e.type === "roomba" ? "roomba" : "mouse";
-      drawProp(prop, e.x - 8, e.y - 14, e.w + 18, e.h + 20, 1);
+      ctx.save();
+      ctx.translate(e.x + e.w / 2, e.y + e.h + 1);
+      if (e.vx > 0) ctx.scale(-1, 1);
+      drawProp(prop, -e.w / 2 - 4, -e.h - 3, e.w + 8, e.h + 3, e.stun > 0 ? 0.45 : 1);
+      ctx.restore();
     }
     for (const p of state.particles) {
       ctx.globalAlpha = clamp(p.life * 2.4, 0, 1);
@@ -657,13 +648,24 @@
     const img = assets.sheila;
     const flicker = p.invuln > 0 && Math.floor(p.invuln * 20) % 2 === 0;
     if (flicker) ctx.globalAlpha = 0.55;
-    const drawW = 82;
-    const drawH = 88;
+    const drawW = 76;
+    const drawH = 78;
     const dx = p.x + p.w / 2 - drawW / 2;
-    const footOffset = p.onGround ? 22 : 14;
-    const dy = p.y + p.h - drawH + footOffset;
+    const dy = p.y + p.h + 2 - drawH * (feet[sprite.row][sprite.frame] + 1) / CELL.h;
+    if (p.onGround) {
+      ctx.fillStyle = "rgba(38, 20, 19, 0.35)";
+      ctx.beginPath();
+      ctx.ellipse(p.x + p.w / 2, p.y + p.h, 25, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (img.complete && img.naturalWidth) {
+      ctx.save();
+      if (p.facing < 0 && sprite.row !== rows.runLeft.row) {
+        ctx.translate(2 * p.x + p.w, 0);
+        ctx.scale(-1, 1);
+      }
       ctx.drawImage(img, sprite.frame * CELL.w, sprite.row * CELL.h, CELL.w, CELL.h, dx, dy, drawW, drawH);
+      ctx.restore();
     } else {
       ctx.fillStyle = "#6f675d";
       ctx.fillRect(p.x, p.y, p.w, p.h);
@@ -671,8 +673,6 @@
     ctx.globalAlpha = 1;
     if (p.scratchTimer > 0) {
       const hit = scratchRect();
-      ctx.fillStyle = "rgba(244, 227, 197, 0.28)";
-      ctx.fillRect(hit.x, hit.y, hit.w, hit.h);
       ctx.strokeStyle = "#f4e3c5";
       ctx.lineWidth = 2;
       for (let i = 0; i < 3; i += 1) {
@@ -698,37 +698,45 @@
   }
 
   function renderHud() {
-    ctx.fillStyle = "rgba(24, 18, 14, 0.52)";
-    ctx.fillRect(14, 14, 380, 58);
-    ctx.strokeStyle = "rgba(244, 227, 197, 0.25)";
-    ctx.strokeRect(14.5, 14.5, 380, 58);
-    ctx.fillStyle = "#f8f2e7";
-    ctx.font = "900 18px system-ui";
-    ctx.fillText(`Score ${state.score}`, 28, 38);
-    ctx.fillText(`Treats ${state.treatCount}`, 156, 38);
-    ctx.fillText(`Best ${state.bestScore}`, 280, 38);
+    if (state.mode !== "playing") return;
+    const p = state.player;
+    ctx.save();
+    ctx.fillStyle = "rgba(26, 21, 21, 0.88)";
+    ctx.beginPath();
+    ctx.roundRect(12, 12, 336, 50, 9);
+    ctx.fill();
+    ctx.fillStyle = "#fff4de";
+    ctx.font = "bold 21px system-ui";
+    drawProp("treat", 109, 21, 25, 27);
+    ctx.fillText(state.treatCount, 140, 43);
+    ctx.fillText(state.score, 187, 43, 77);
+    ctx.fillText(clock(state.elapsed), 271, 43, 71);
+    ctx.fillStyle = "#eeb64a";
+    ctx.fillRect(24, 55, 309 * clamp(p.x / level.goal.x, 0, 1), 3);
     for (let i = 0; i < 3; i += 1) {
       ctx.fillStyle = i < state.player.health ? "#e85f68" : "rgba(255, 255, 255, 0.25)";
       ctx.beginPath();
       const x = 32 + i * 28;
-      const y = 56;
+      const y = 36;
       ctx.moveTo(x, y + 8);
       ctx.bezierCurveTo(x - 15, y - 5, x - 5, y - 16, x, y - 7);
       ctx.bezierCurveTo(x + 5, y - 16, x + 15, y - 5, x, y + 8);
       ctx.fill();
     }
-    if (state.player.yarnTimer > 0) {
-      ctx.fillStyle = "#f0d3c2";
-      ctx.fillText(`Yarn ${state.player.yarnTimer.toFixed(1)}s`, 105, 63);
+    if (p.scratchCooldown > 0) {
+      ctx.fillStyle = "#8ae0d6";
+      ctx.fillRect(24, 49, 72 * clamp(p.scratchCooldown / 0.42, 0, 1), 3);
     }
-    if (state.messageTimer > 0) {
-      ctx.fillStyle = "rgba(24, 18, 14, 0.58)";
-      ctx.fillRect(W / 2 - 130, 20, 260, 38);
-      ctx.fillStyle = "#f4e3c5";
-      ctx.textAlign = "center";
-      ctx.fillText(state.message, W / 2, 45);
-      ctx.textAlign = "left";
+    if (p.yarnTimer > 0 || p.extraHit || state.messageTimer > 0) {
+      const info = state.messageTimer > 0 ? state.message :
+        [p.yarnTimer > 0 ? "Güçlü pati " + Math.ceil(p.yarnTimer) + " sn" : "", p.extraHit ? "Kalkan" : ""].filter(Boolean).join(" · ");
+      ctx.font = "bold 18px system-ui";
+      ctx.fillStyle = "#231c19eb";
+      ctx.fillRect(14, 68, ctx.measureText(info).width + 24, 32);
+      ctx.fillStyle = "#ffdf95";
+      ctx.fillText(info, 26, 90);
     }
+    ctx.restore();
   }
 
   function renderGameToText() {
@@ -744,6 +752,9 @@
         vx: Math.round(p.vx),
         vy: Math.round(p.vy),
         health: p.health,
+        support: p.support?.kind ?? (p.support ? "box" : null),
+        invulnerable: p.invuln > 0,
+        scratching: p.scratchTimer > 0,
         onGround: p.onGround,
         jumpsUsed: p.jumpsUsed,
         maxJumps: p.maxJumps,
@@ -759,7 +770,9 @@
       visibleEnemies: state.enemies.filter((e) => e.alive && visible(e)).map((e) => ({ id: e.id, type: e.type, x: Math.round(e.x), y: Math.round(e.y), hp: e.hp })),
       visibleTreats: state.treats.filter((t) => !t.collected && visible({ x: t.x, y: t.y, w: 1, h: 1 })).map((t) => ({ id: t.id, x: Math.round(t.x), y: Math.round(t.y) })),
       visibleYarn: state.yarns.filter((y) => !y.collected && visible({ x: y.x, y: y.y, w: 1, h: 1 })).map((y) => ({ id: y.id, x: Math.round(y.x), y: Math.round(y.y) })),
-      boxes: state.boxes.map((b) => ({ id: b.id, hit: b.hit })),
+      platforms: [...level.platforms, ...state.moving].filter(visible).map(({kind,x,y,w}) => ({kind,x:Math.round(x),y,w})),
+      boxes: state.boxes.map(({id,x,y,hit}) => ({id,x,y,hit})),
+      checkpoint: Boolean(state.checkpoint),
       goal: { x: level.goal.x, reached: state.mode === "win" },
       bestScore: state.bestScore,
       bestTime: state.bestTime
@@ -792,33 +805,58 @@
   function togglePause() {
     if (state.mode === "playing") {
       state.mode = "paused";
-      showOverlay("DURAKLATILDI", "Devam icin Enter veya P.");
+      showOverlay("Duraklatıldı", `${state.score} puan · ${clock(state.elapsed)}`, "Devam et");
     } else if (state.mode === "paused") {
       state.mode = "playing";
       hideOverlay();
     }
+    render();
   }
 
-  function toggleFullscreen() {
-    const target = document.querySelector(".stage-wrap");
-    if (!document.fullscreenElement) target.requestFullscreen?.();
-    else document.exitFullscreen?.();
+  function primaryAction() {
+    if (els.start.disabled) return;
+    if (state.mode === "paused") togglePause();
+    else if (state.mode !== "playing") startGame(state.mode === "lost");
   }
 
-  window.addEventListener("keydown", (event) => {
-    if (setKey(event.code, true)) {
-      event.preventDefault();
-      if (state.mode === "menu" && (event.code === "Space" || event.code === "Enter")) startGame();
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await stage.requestFullscreen();
+    } catch {
+      addMessage("Tam ekran kullanılamıyor");
+    }
+  }
+
+  window.addEventListener("keydown", event => {
+    const code = event.code;
+    if (els.start.disabled) return;
+    if (event.repeat) {
+      if (["Space", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.code)) event.preventDefault();
       return;
     }
-    if (event.code === "KeyP" || event.code === "Escape") togglePause();
-    if (event.code === "KeyF") toggleFullscreen();
-    if (event.code === "KeyR" && state.mode !== "playing") restartGame();
-    if (event.code === "Enter" && state.mode === "paused") togglePause();
+    if (event.target.tagName === "BUTTON" && ["Space", "Enter"].includes(code)) return;
+    if (code === "KeyF") toggleFullscreen();
+    if (code === "KeyP" || (code === "Escape" && !document.fullscreenElement)) togglePause();
+    if (code === "KeyR" && ["lost", "win"].includes(state.mode)) startGame();
+    if (state.mode !== "playing") {
+      if (code === "Enter" || code === "Space") {
+        event.preventDefault();
+        primaryAction();
+      }
+      return;
+    }
+    if (setKey(code, true)) event.preventDefault();
   });
 
-  window.addEventListener("keyup", (event) => {
+  window.addEventListener("keyup", event => {
     if (setKey(event.code, false)) event.preventDefault();
+  });
+  window.addEventListener("blur", () => {
+    if (state.mode === "playing") togglePause();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && state.mode === "playing") togglePause();
   });
 
   function bindTouch(button, key) {
@@ -835,25 +873,54 @@
     const up = (event) => {
       event.preventDefault();
       input[key] = false;
-      button.releasePointerCapture?.(event.pointerId);
+      if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
     };
     button.addEventListener("pointerdown", down);
     button.addEventListener("pointerup", up);
     button.addEventListener("pointercancel", up);
-    button.addEventListener("pointerleave", up);
+    button.addEventListener("lostpointercapture", up);
   }
 
   bindTouch(els.left, "left");
   bindTouch(els.right, "right");
   bindTouch(els.jump, "jump");
   bindTouch(els.scratch, "scratch");
-  els.start.addEventListener("click", startGame);
+  els.start.addEventListener("click", primaryAction);
+  els.retry.addEventListener("click", () => startGame());
+  els.pause.addEventListener("click", togglePause);
+  els.sound.addEventListener("click", () => {
+    audio.muted = !audio.muted;
+    els.sound.setAttribute("aria-pressed", String(audio.muted));
+    els.sound.title = audio.muted ? "Sesi aç" : "Sesi kapat";
+    els.sound.setAttribute("aria-label", els.sound.title);
+    canvas.focus();
+  });
+  document.addEventListener("fullscreenchange", () => {
+    els.full.title = document.fullscreenElement ? "Tam ekrandan çık" : "Tam ekran";
+    els.full.setAttribute("aria-label", els.full.title);
+  });
+  els.full.hidden = !document.fullscreenEnabled;
+  els.full.addEventListener("click", () => {
+    toggleFullscreen();
+    canvas.focus();
+  });
+
+  let manual = false;
+  let accumulator = 0;
+  function advance(seconds) {
+    accumulator += seconds;
+    while (accumulator >= STEP - 1e-9) {
+      update(STEP);
+      accumulator -= STEP;
+    }
+    render();
+  }
 
   window.render_game_to_text = renderGameToText;
-  window.advanceTime = (ms) => {
-    const steps = Math.max(1, Math.round(ms / (1000 / 60)));
-    for (let i = 0; i < steps; i += 1) update(1 / 60);
-    render();
+  window.advanceTime = ms => {
+    if (!Number.isFinite(ms) || ms < 0) return;
+    manual = true;
+    advance(ms / 1000);
   };
   if (new URLSearchParams(window.location.search).has("debug")) {
     window.__sheila_debug_view = (x, y = 120) => {
@@ -866,16 +933,30 @@
     };
   }
 
+  function resize() {
+    W = matchMedia("(orientation: portrait)").matches ? 600 : 960;
+    canvas.width = W;
+    state.camera.x = clamp(state.player.x + state.player.w / 2 - W * 0.42, 0, WORLD.w - W);
+    render();
+  }
+
   let last = performance.now();
   function loop(now) {
-    const dt = Math.min(0.033, Math.max(0, (now - last) / 1000));
+    if (!manual && state.mode === "playing") advance(clamp((now - last) / 1000, 0, 0.1));
     last = now;
-    update(dt);
-    render();
     requestAnimationFrame(loop);
   }
 
-  showOverlay("SHEILA", "Koltuktan kedi agacina kos, odulleri topla.");
-  render();
+  window.addEventListener("resize", resize);
+  Promise.all(Object.values(assets).map(img => img.decode())).then(() => {
+    resize();
+    showOverlay("Sheila", "Yere düşmeden ödülleri topla ve kedi ağacına ulaş.", "Başla");
+    els.start.disabled = false;
+  }).catch(() => {
+    els.copy.textContent = "Görseller yüklenemedi. Sayfayı yenile.";
+    els.start.textContent = "Yenile";
+    els.start.disabled = false;
+    els.start.addEventListener("click", () => location.reload());
+  });
   requestAnimationFrame(loop);
 })();

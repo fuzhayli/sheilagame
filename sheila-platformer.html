@@ -3,8 +3,9 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Sheila's Living Room Run</title>
-    <link rel="stylesheet" href="sheila-platformer.css">
+    <title>Sheila · Ev Macerası</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="sheila-platformer.css?v=2">
   </head>
   <body>
     <main class="sheila-shell">
@@ -13,33 +14,29 @@
 
         <div class="menu-overlay" id="sheila-menu">
           <div class="menu-panel">
-            <p class="kicker">LIVING ROOM RUN</p>
-            <h1 id="menu-title">SHEILA</h1>
-            <p id="menu-copy">Koltuktan kedi agacina kos, odulleri topla.</p>
-            <button id="start-btn" data-testid="start-btn">BASLA</button>
-            <div class="key-strip" aria-label="Kontroller">
-              <span>A/D</span>
-              <span>SPACE x2</span>
-              <span>B SCRATCH</span>
-              <span>F FULL</span>
-            </div>
+            <p class="kicker">EV MACERASI</p>
+            <h1 id="menu-title">Sheila</h1>
+            <p id="menu-copy">Ödülleri topla, kedi ağacına ulaş.</p>
+            <button id="start-btn" data-testid="start-btn" disabled>Yükleniyor…</button>
+            <button id="retry-btn" hidden>Baştan başla</button>
+            <div class="key-strip">A/D · Hareket &nbsp; Boşluk ×2 · Zıpla &nbsp; B · Tırmala</div>
           </div>
         </div>
-
+        <div class="tools">
+          <button id="sound-btn" aria-label="Sesi kapat" title="Sesi kapat">♪</button>
+          <button id="full-btn" aria-label="Tam ekran" title="Tam ekran">⛶</button>
+          <button id="pause-btn" aria-label="Duraklat" title="Duraklat">Ⅱ</button>
+        </div>
         <div class="touch-controls" aria-label="Mobil kontroller">
-          <div class="touch-left">
-            <button id="touch-left" aria-label="Sol">◀</button>
-            <button id="touch-right" aria-label="Sag">▶</button>
-          </div>
-          <div class="touch-actions">
-            <button id="touch-jump" aria-label="Zipla">JUMP</button>
-            <button id="touch-scratch" aria-label="Tirmala">SCRATCH</button>
-          </div>
+          <button id="touch-left" aria-label="Sol">◀</button>
+          <button id="touch-right" aria-label="Sağ">▶</button>
+          <button id="touch-scratch">Tırmala</button>
+          <button id="touch-jump">Zıpla</button>
         </div>
       </section>
     </main>
 
     <script src="asset-data.js" defer></script>
-    <script src="sheila-platformer.js" defer></script>
+    <script src="sheila-platformer.js?v=2" defer></script>
   </body>
 </html>
